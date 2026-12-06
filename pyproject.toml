@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pytest-step-logger"
-version = "0.1.0"
+version = "0.2.0"
 description = "Live Rich-rendered step trees in pytest terminal output"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -21,6 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
@@ -48,5 +49,19 @@ all    = [
 [project.entry-points.pytest11]
 step_logger = "pytest_step_logger.plugin"
 
+[dependency-groups]
+dev = [
+    "allure-pytest>=2.13",
+    "pytest-check>=2.7.4",
+    "pytest-cov>=5.0",
+    "pytest-xdist>=3.8.0",
+]
+
 [tool.pytest.ini_options]
-addopts = "-v"
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.sdist]
+include = ["pytest_step_logger", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["pytest_step_logger"]

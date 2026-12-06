@@ -17,17 +17,19 @@ Steps transition in real time:
 | `▶`    | yellow | Currently running |
 | `✔`    | green  | Passed          |
 | `✘`    | red    | Failed          |
+| `⊘`    | yellow | Skipped         |
 
 ---
 
 ## Features
 
-- **Allure support** — step labels come from `@allure.step("label")` when available.
-- **Plain-function fallback** — when there is no allure, function names are used automatically (via `sys.settrace`).
-- **Ahead-of-time tree** — all steps appear as grey nodes *before* execution starts, so you see the full plan upfront.
-- **Soft-assertion aware** — failures from [pytest-check](https://github.com/okken/pytest-check) are detected and colour the step red even though no exception propagates.
-- **Caught-exception fix** — a step that catches and swallows an exception is correctly left green.
-- **pytest-xdist parallel support** — a single persistent spinner panel shows every currently-running test with elapsed times; completed trees print above the panel without flicker.
+- **Allure support**: step labels come from `@allure.step("label")` and `with allure.step(...)`, placeholders included (`"Login as {user}"` → `Login as 'bob'`).
+- **Plain-function fallback**: without allure, the functions your test calls become the steps, including helper modules and page-object methods, not just functions in the test file.
+- **Ahead-of-time tree**: steps appear as grey nodes *before* execution starts, so you see the plan upfront.
+- **Soft-assertion aware**: failures from [pytest-check](https://github.com/okken/pytest-check) colour the step red even though no exception propagates.
+- **Caught exceptions stay green**: a step that catches and handles an exception is not marked failed.
+- **pytest-xdist support**: one spinner panel shows every running test with elapsed times; finished trees print above it.
+- **Plays well with others**: coverage.py, debuggers, junitxml and pytest's output capture keep working. On terminals that can't show the symbols (e.g. cp1252), ASCII symbols are used.
 
 ---
 
@@ -98,7 +100,43 @@ def test_checkout():
     call_api()
 ```
 
-The plugin automatically detects the absence of allure and falls back to function names.
+The plugin detects that the test uses no allure steps and falls back to function names.
+Public functions defined under your `testpaths` (or the rootdir) and the folders of your test files count as steps: helpers,
+API clients, page objects. Private functions (`_name`), generators and installed packages
+are ignored.
+
+```python
+# pages/login_page.py
+class LoginPage:
+    def login(self, user):
+        self.fill(user)
+        self.submit()
+```
+
+```
+✔ test_login
+└── ✔ LoginPage.login   0.84s
+    ├── ✔ LoginPage.fill     0.31s
+    └── ✔ LoginPage.submit   0.52s
+```
+
+### Configuration
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--step-log` | off | Turn the plugin on. |
+| `--step-log-mode` | `auto` | `allure`, `plain`, or `auto` (allure when the test uses allure steps). |
+| `--step-log-depth N` | `0` | Show at most N levels of nested steps (`0` = unlimited). |
+| `step_log_paths` (ini) | `testpaths` (else rootdir) + test file folders | Directories whose functions count as plain steps. |
+
+If your project's own source code lives under the rootdir, point `step_log_paths` at your
+test code so internal functions of the app under test don't show up as steps:
+
+```toml
+[tool.pytest.ini_options]
+addopts = "--step-log"
+step_log_paths = ["tests", "pages"]
+```
 
 ### Parallel execution (pytest-xdist)
 
@@ -120,20 +158,27 @@ As each test finishes its full step tree is printed above the panel.
 
 ## How it works
 
-| Scenario | Step source | Live display |
-|----------|-------------|--------------|
-| Sequential, allure | `@allure.step` hook via `allure_commons.plugin_manager` | Per-test `Live` tree |
-| Sequential, no allure | `sys.settrace` call/return events | Per-test `Live` tree |
-| xdist worker | Same as above (no TTY needed) | None — serialised to report |
-| xdist controller | Deserialises worker reports | Persistent spinner + printed trees |
+| Scenario | Step source | Display |
+|----------|-------------|---------|
+| Allure steps | `allure_commons` start/stop step hooks | Per-test `Live` tree |
+| Plain functions, Python 3.12+ | `sys.monitoring` (own tool id, alongside coverage/debuggers) | Per-test `Live` tree |
+| Plain functions, Python 3.11 | `sys.settrace`, chained to any existing tracer | Per-test `Live` tree |
+| xdist worker | Same as above | None: records serialised into the report |
+| xdist controller | Deserialised worker records | Persistent spinner + printed trees |
 
-Step records are serialised as JSON into `report.user_properties` and survive xdist's wire protocol transparently.
+- The display writes to a handle on the real terminal taken before pytest starts capturing,
+  so live updates show without `-s`. When output isn't a terminal (CI logs), each finished
+  tree is printed once.
+- pytest's per-test progress (`.` / `PASSED`) is hidden while `--step-log` is on, since the
+  trees replace it. Counts and the final summary are unchanged.
+- Under xdist, step records travel as JSON in `report.user_properties` and are removed on
+  the controller before junitxml or other reporters see them.
 
 ---
 
 ## Requirements
 
-- Python ≥ 3.11
+- Python ≥ 3.11 (tested on 3.11–3.14, Linux and Windows)
 - pytest ≥ 7.0
 - rich ≥ 13.0
 
